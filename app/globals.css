@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+/* ViewProof tokens — cool "ledger paper", navy ink, a verified-stamp green. */
+@theme {
+  --color-paper: #f2f4f1;
+  --color-sheet: #ffffff;
+  --color-ink: #16233a;
+  --color-ink-soft: #4a566b;
+  --color-ink-faint: #7d879a;
+  --color-line: #d5dad3;
+  --color-proof: #1f7a55;
+  --color-proof-tint: #e3f1ea;
+  --color-pending: #a8670f;
+  --color-pending-tint: #f7ecd9;
+  --color-alert: #b42318;
+  --color-alert-tint: #fbe7e5;
+  --color-cobalt: #2c4fd6;
+  --color-cobalt-tint: #e6ebfb;
+
+  --font-display: "Bricolage Grotesque Variable", "Bricolage Grotesque", system-ui, sans-serif;
+  --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --radius-panel: 6px;
+}
+
+html { background: var(--color-paper); color: var(--color-ink); }
+body { font-family: var(--font-sans); font-size: 16px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+.num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
+h1, h2, h3, .display { font-family: var(--font-display); letter-spacing: -0.015em; line-height: 1.1; }
+
+:focus-visible { outline: 2px solid var(--color-cobalt); outline-offset: 2px; border-radius: 3px; }
+
+.panel { background: var(--color-sheet); border: 1px solid var(--color-line); border-radius: var(--radius-panel); }
+.field {
+  width: 100%; background: #fff; border: 1px solid var(--color-line); border-radius: 4px;
+  padding: 0.55rem 0.7rem; font-size: 0.95rem; color: var(--color-ink);
+}
+.field:focus { outline: none; border-color: var(--color-cobalt); box-shadow: 0 0 0 3px var(--color-cobalt-tint); }
+.label { display: block; font-size: 0.85rem; font-weight: 500; color: var(--color-ink-soft); margin-bottom: 0.3rem; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem;
+  border-radius: 4px; padding: 0.55rem 1rem; font-weight: 600; font-size: 0.92rem;
+  transition: background-color .15s, color .15s, border-color .15s;
+}
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn-ink { background: var(--color-ink); color: #fff; }
+.btn-ink:hover:not(:disabled) { background: #223352; }
+.btn-proof { background: var(--color-proof); color: #fff; }
+.btn-proof:hover:not(:disabled) { background: #186445; }
+.btn-ghost { border: 1px solid var(--color-line); background: #fff; color: var(--color-ink); }
+.btn-ghost:hover:not(:disabled) { border-color: var(--color-ink-faint); }
+.btn-danger { border: 1px solid #e8b4ae; background: #fff; color: var(--color-alert); }
+.btn-danger:hover:not(:disabled) { background: var(--color-alert-tint); }
+
+/* The stamp: the one bold element, used on receipts. */
+.stamp {
+  display: inline-block; border: 2px solid var(--color-proof); color: var(--color-proof);
+  font-family: var(--font-display); font-weight: 700; font-size: .95rem; padding: .15rem .6rem;
+  border-radius: 3px; transform: rotate(-4deg); letter-spacing: .02em;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .stamp-in { animation: stamp .45s cubic-bezier(.2,1.6,.4,1) both; }
+  @keyframes stamp { from { transform: rotate(-14deg) scale(1.6); opacity: 0; } to { transform: rotate(-4deg) scale(1); opacity: 1; } }
+}
+.perf { background-image: radial-gradient(circle at 6px 0, transparent 5px, var(--color-sheet) 5.5px); background-size: 12px 8px; background-repeat: repeat-x; height: 8px; }
