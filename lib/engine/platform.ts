@@ -20,7 +20,7 @@ import {
   DAY, HOUR, hashPassword, isValidAddress, isValidTxHash, passwordProblems, randomCode,
   randomDigits, randomHex, sha256, startOfDay, timingSafeEqual, toMicro, uid, youtubeIdFrom, fmt,
 } from "./util.ts";
-import { DEMO_ACCOUNTS, DEMO_CAMPAIGNS, emptyDB } from "./seed.ts";
+import { DEFAULT_SETTINGS, DEMO_ACCOUNTS, DEMO_CAMPAIGNS, emptyDB } from "./seed.ts";
 import type { RemoteStore } from "./remote.ts";
 
 export interface StorageLike {
@@ -47,7 +47,7 @@ const DEPOSIT_TTL = 30 * 60_000;
 
 const EMPTY_BAL = (): Balances => ({ available: 0, pending: 0, locked: 0, adBalance: 0 });
 
-export type PublicUser = Omit<User, "passwordHash" | "passwordSalt" | "otp">;
+export type PublicUser = Omit<User, "passwordHash" | "passwordSalt" | "otp" | "reset">;
 
 export interface DbStatus {
   /** "local": this browser only. "cloud": shared database. */
@@ -453,7 +453,7 @@ export class Platform {
 
   publicUser(u: User): PublicUser {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { passwordHash, passwordSalt, otp, ...rest } = u;
+    const { passwordHash, passwordSalt, otp, reset, ...rest } = u;
     return rest;
   }
 
@@ -585,7 +585,9 @@ export class Platform {
     for (const [viewer, daysAgo] of [[bob, 3], [alice, 3], [bob, 1], [alice, 0]] as const) {
       await this.settleView(viewer, first, now - daysAgo * DAY - HOUR, uid("vs"));
     }
-    this.notify(alice.id, "INFO", "Welcome to ViewProof", "This is a demo workspace. Everything lives in your browser.");
+    alice.streak = { days: 2, lastDay: startOfDay(now), best: 4 };
+    bob.streak = { days: 1, lastDay: startOfDay(now - DAY), best: 2 };
+    this.notify(alice.id, "INFO", "Welcome to ViewProof", "This is a demo workspace. No real USDT moves.");
     this.audit(admin.id, "SEED", undefined, "Demo workspace created");
   }
 
@@ -595,10 +597,11 @@ export class Platform {
     const raw = this.storage.getItem(SESSION_KEY);
     if (!raw) return null;
     try {
-      const s = JSON.parse(raw) as { userId: string; expiresAt: number };
+      const s = JSON.parse(raw) as { userId: string; expiresAt: number; epoch?: number };
       if (s.expiresAt < Date.now()) return null;
       const u = this.db.users.find((x) => x.id === s.userId);
       if (!u || u.status === "BANNED" || u.status === "SUSPENDED") return null;
+      if ((s.epoch ?? 0) !== (u.sessionEpoch ?? 0)) return null; // signed out everywhere
       return s.userId;
     } catch {
       return null;
@@ -711,7 +714,7 @@ export class Platform {
       u.failedLogins = 0;
       u.lockedUntil = undefined;
       u.lastLoginAt = now;
-      this.storage.setItem(SESSION_KEY, JSON.stringify({ userId: u.id, expiresAt: Date.now() + SESSION_TTL }));
+      this.startSession(u);
       return { user: this.publicUser(u) };
     }).then((r) => {
       if ("error" in r && r.error) throw new PlatformError(r.error);
@@ -724,6 +727,77 @@ export class Platform {
     this.bump();
   }
 
+  private startSession(u: User) {
+    this.storage.setItem(SESSION_KEY, JSON.stringify({ userId: u.id, expiresAt: Date.now() + SESSION_TTL, epoch: u.sessionEpoch ?? 0 }));
+  }
+
+  /** Sign this account out on every device and browser, keeping this one signed in if `keepThis`. */
+  logoutEverywhere(userId: string, keepThis = true) {
+    return this.tx(() => {
+      const u = this.user(userId);
+      u.sessionEpoch = (u.sessionEpoch ?? 0) + 1;
+      if (keepThis) this.startSession(u);
+      else this.storage.removeItem(SESSION_KEY);
+      this.audit(userId, "SESSIONS_REVOKED");
+      this.notify(userId, "INFO", "Signed out on other devices", "Every other session for your account has ended.");
+    });
+  }
+
+  /**
+   * Start a password reset. Always succeeds (so it doesn't reveal which emails
+   * exist); `demoCode` is only returned because this demo can't send email.
+   */
+  requestPasswordReset(email: string) {
+    return this.tx(() => {
+      const u = this.db.users.find((x) => x.email === email.trim().toLowerCase());
+      if (!u || u.status === "BANNED") return { demoCode: null as string | null };
+      const code = randomDigits(6);
+      u.reset = { code, expiresAt: this.now() + OTP_TTL, attempts: 0 };
+      this.notify(u.id, "INBOX", "Password reset code", `Your reset code is ${code}. It expires in 10 minutes. Ignore this if you didn't ask.`);
+      return { demoCode: code as string | null };
+    });
+  }
+
+  resetPassword(email: string, code: string, next: string) {
+    return this.tx(async () => {
+      const u = this.db.users.find((x) => x.email === email.trim().toLowerCase());
+      if (!u || !u.reset) throw new PlatformError("No reset in progress. Request a new code.");
+      if (u.reset.expiresAt < this.now()) throw new PlatformError("Code expired — request a new one");
+      if (u.reset.attempts >= 5) throw new PlatformError("Too many attempts — request a new code");
+      if (!timingSafeEqual(u.reset.code, code.trim())) {
+        u.reset.attempts++;
+        return "Incorrect code";
+      }
+      const pw = passwordProblems(next);
+      if (pw.length) throw new PlatformError(`Password needs ${pw.join(", ")}`);
+      const h = await hashPassword(next);
+      u.passwordHash = h.hash;
+      u.passwordSalt = h.salt;
+      u.reset = undefined;
+      u.failedLogins = 0;
+      u.lockedUntil = undefined;
+      u.sessionEpoch = (u.sessionEpoch ?? 0) + 1;
+      if (u.status === "PENDING_VERIFICATION") { u.status = "ACTIVE"; u.emailVerified = true; u.otp = undefined; }
+      this.audit(u.id, "PASSWORD_RESET");
+      this.notify(u.id, "ALERT", "Password reset", "Your password was reset and all devices were signed out.");
+      return null;
+    }).then((err) => {
+      if (err) throw new PlatformError(err);
+      return true;
+    });
+  }
+
+  /** Set or clear the profile picture (a small data: URL made in the browser). */
+  setAvatar(userId: string, dataUrl: string | null) {
+    return this.tx(() => {
+      const u = this.user(userId);
+      if (dataUrl === null) { u.avatar = undefined; return; }
+      if (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(dataUrl)) throw new PlatformError("Unsupported image");
+      if (dataUrl.length > 40_000) throw new PlatformError("Image is too large");
+      u.avatar = dataUrl;
+    });
+  }
+
   changePassword(userId: string, current: string, next: string) {
     return this.tx(async () => {
       const u = this.user(userId);
@@ -734,6 +808,8 @@ export class Platform {
       const h = await hashPassword(next);
       u.passwordHash = h.hash;
       u.passwordSalt = h.salt;
+      u.sessionEpoch = (u.sessionEpoch ?? 0) + 1;
+      this.startSession(u);
       this.audit(userId, "PASSWORD_CHANGED");
       this.notify(userId, "INFO", "Password changed", "If this wasn't you, contact support immediately.");
     });
@@ -920,7 +996,8 @@ export class Platform {
       const reward = await this.settleView(u, c, now, s.id);
       s.status = "COMPLETED";
       s.completedAt = now;
-      return { ok: true as const, rewardMicro: reward.amountMicro, releaseAt: reward.releaseAt };
+      const bonus = await this.advanceStreak(u, now, s.id);
+      return { ok: true as const, rewardMicro: reward.amountMicro, releaseAt: reward.releaseAt, streakDays: u.streak?.days ?? 1, bonusMicro: bonus };
     });
   }
 
@@ -970,6 +1047,174 @@ export class Platform {
         { account: `user:${c.advertiserId}`, bucket: "adBalance", delta: left },
       ], description, c.id);
     }
+  }
+
+  // ───────────────────────── streaks & leaderboard ─────────────────────────
+
+  private streakBonuses() {
+    return this.db.settings.streakBonuses ?? DEFAULT_SETTINGS.streakBonuses ?? [];
+  }
+
+  /** Count consecutive viewing days; pay a milestone bonus out of platform revenue. */
+  private async advanceStreak(u: User, at: number, sessionId: string): Promise<Micro> {
+    const today = startOfDay(at);
+    const st = u.streak ?? { days: 0, lastDay: 0, best: 0 };
+    if (st.lastDay === today) return 0;
+    const gap = Math.round((today - st.lastDay) / DAY);
+    st.days = gap === 1 ? st.days + 1 : 1;
+    st.lastDay = today;
+    st.best = Math.max(st.best, st.days);
+    u.streak = st;
+    const m = this.streakBonuses().find((b) => b.day === st.days);
+    if (!m || !(m.usdt > 0)) return 0;
+    const amt = toMicro(m.usdt);
+    const revenue = this.balance("platform:revenue").available;
+    if (revenue < amt) return 0; // bonuses only come out of revenue the platform has actually earned
+    await this.post("STREAK_BONUS", [
+      { account: "platform:revenue", bucket: "available", delta: -amt },
+      { account: `user:${u.id}`, bucket: "pending", delta: amt },
+    ], `${st.days}-day streak bonus for @${u.username}`, sessionId);
+    this.db.rewards.push({
+      id: uid("rw"), userId: u.id, kind: "STREAK_BONUS", amountMicro: amt, sessionId, campaignId: "",
+      sourceUserId: u.id, releaseAt: at + this.db.settings.reviewWindowHours * HOUR, status: "PENDING", createdAt: at,
+    });
+    this.notify(u.id, "SUCCESS", `${st.days}-day streak!`, `${fmt(amt)} USDT bonus added to pending.`);
+    return amt;
+  }
+
+  /** Current streak (0 if a day was missed), best ever and the next milestone. */
+  streakFor(userId: string) {
+    const u = this.user(userId);
+    const today = startOfDay(this.now());
+    const st = u.streak;
+    const gap = st ? Math.round((today - st.lastDay) / DAY) : Infinity;
+    const days = st && gap <= 1 ? st.days : 0;
+    const next = this.streakBonuses().filter((b) => b.day > days).sort((a, b) => a.day - b.day)[0];
+    return { days, best: st?.best ?? 0, todayDone: gap === 0, next: next ? { day: next.day, micro: toMicro(next.usdt) } : null, milestones: this.streakBonuses() };
+  }
+
+  /** Top viewers by verified views over the last `days` days. Names are partly masked. */
+  leaderboard(days = 7, me?: string) {
+    const since = this.now() - days * DAY;
+    const counts = new Map<string, { views: number; earned: number }>();
+    for (const r of this.db.rewards) {
+      if (r.kind !== "VIEW" || r.status === "CANCELLED" || r.createdAt < since) continue;
+      const c = counts.get(r.userId) ?? { views: 0, earned: 0 };
+      c.views++;
+      c.earned += r.amountMicro;
+      counts.set(r.userId, c);
+    }
+    const rows = [...counts.entries()]
+      .map(([userId, c]) => {
+        const u = this.db.users.find((x) => x.id === userId);
+        return u && u.role === "USER" && u.status === "ACTIVE"
+          ? { userId, name: userId === me ? `@${u.username}` : `@${u.username.slice(0, 2)}${"•".repeat(Math.max(2, u.username.length - 3))}${u.username.slice(-1)}`, avatar: u.avatar, ...c, streak: this.streakFor(userId).days, isMe: userId === me }
+          : null;
+      })
+      .filter((x): x is NonNullable<typeof x> => !!x)
+      .sort((a, b) => b.views - a.views || b.earned - a.earned)
+      .map((r, i) => ({ ...r, rank: i + 1 }));
+    return { top: rows.slice(0, 20), me: rows.find((r) => r.isMe) ?? null, total: rows.length };
+  }
+
+  // ───────────────────────── analytics series ─────────────────────────
+
+  private days(n: number) {
+    const today = startOfDay(this.now());
+    return Array.from({ length: n }, (_, i) => today - (n - 1 - i) * DAY);
+  }
+
+  /** Daily rewards earned (any status but cancelled) for the last `n` days. */
+  earningsSeries(userId: string, n = 14) {
+    const days = this.days(n);
+    const out = days.map((day) => ({ day, micro: 0 }));
+    for (const r of this.db.rewards) {
+      if (r.userId !== userId || r.status === "CANCELLED") continue;
+      const i = days.findIndex((d) => r.createdAt >= d && r.createdAt < d + DAY);
+      if (i >= 0) out[i].micro += r.amountMicro;
+    }
+    return out;
+  }
+
+  /** Verified and rejected views per day for one campaign. */
+  campaignSeries(campaignId: string, n = 14) {
+    const days = this.days(n);
+    const out = days.map((day) => ({ day, valid: 0, invalid: 0, spend: 0 }));
+    const c = this.db.campaigns.find((x) => x.id === campaignId);
+    const at = (t: number) => days.findIndex((d) => t >= d && t < d + DAY);
+    for (const r of this.db.rewards) {
+      if (r.campaignId !== campaignId || r.kind !== "VIEW") continue;
+      const i = at(r.createdAt);
+      if (i >= 0) { out[i].valid++; out[i].spend += c?.cpvMicro ?? 0; }
+    }
+    for (const s of this.db.sessions) {
+      if (s.campaignId !== campaignId || s.status !== "INVALID") continue;
+      const i = at(s.startedAt);
+      if (i >= 0) out[i].invalid++;
+    }
+    return out;
+  }
+
+  /** Platform-wide daily views, sign-ups and revenue. */
+  platformSeries(n = 14) {
+    const days = this.days(n);
+    const idx = (t: number) => days.findIndex((d) => t >= d && t < d + DAY);
+    const out = days.map((day) => ({ day, views: 0, signups: 0, revenue: 0 }));
+    for (const r of this.db.rewards) if (r.kind === "VIEW") { const i = idx(r.createdAt); if (i >= 0) out[i].views++; }
+    for (const u of this.db.users) { const i = idx(u.createdAt); if (i >= 0) out[i].signups++; }
+    for (const e of this.db.ledger) {
+      const i = idx(e.createdAt);
+      if (i < 0) continue;
+      for (const p of e.postings) if (p.account === "platform:revenue" || p.account === "platform:fees") out[i].revenue += p.delta;
+    }
+    return out;
+  }
+
+  adminKpis() {
+    const now = this.now();
+    const sod = startOfDay(now);
+    const done = this.db.rewards.filter((r) => r.kind === "VIEW" && r.status !== "CANCELLED");
+    const viewersToday = new Set(done.filter((r) => r.createdAt >= sod).map((r) => r.userId));
+    const viewers7 = new Set(done.filter((r) => r.createdAt >= now - 7 * DAY).map((r) => r.userId));
+    const by = (r: Role) => this.db.users.filter((u) => u.role === r).length;
+    const invalid = this.db.sessions.filter((s) => s.status === "INVALID").length;
+    return {
+      users: by("USER"), advertisers: by("ADVERTISER"), admins: by("ADMIN"),
+      viewsToday: done.filter((r) => r.createdAt >= sod).length,
+      activeToday: viewersToday.size, active7d: viewers7.size,
+      signups7d: this.db.users.filter((u) => u.createdAt >= now - 7 * DAY).length,
+      activeCampaigns: this.db.campaigns.filter((c) => c.status === "ACTIVE").length,
+      validRate: done.length + invalid ? done.length / (done.length + invalid) : 1,
+    };
+  }
+
+  // ───────────────────────── notifications ─────────────────────────
+
+  deleteNotification(userId: string, id: string) {
+    return this.tx(() => {
+      this.db.notifications = this.db.notifications.filter((n) => !(n.userId === userId && n.id === id));
+    });
+  }
+
+  clearNotifications(userId: string) {
+    return this.tx(() => {
+      this.db.notifications = this.db.notifications.filter((n) => n.userId !== userId);
+    });
+  }
+
+  /** Admin message to everyone (or one role), delivered as a notification. */
+  broadcast(adminId: string, input: { title: string; body: string; audience: "ALL" | "USER" | "ADVERTISER" }) {
+    return this.tx(() => {
+      this.requireRole(adminId, "ADMIN");
+      const title = input.title.trim();
+      const body = input.body.trim();
+      if (title.length < 3) throw new PlatformError("Title is too short");
+      if (!body) throw new PlatformError("Write a message");
+      const targets = this.db.users.filter((u) => u.status === "ACTIVE" && u.role !== "ADMIN" && (input.audience === "ALL" || u.role === input.audience));
+      targets.forEach((u) => this.notify(u.id, "INFO", title, body));
+      this.audit(adminId, "BROADCAST", input.audience, `${title} → ${targets.length} accounts`);
+      return targets.length;
+    });
   }
 
   rewardsFor(userId: string) {
@@ -1164,6 +1409,50 @@ export class Platform {
     });
   }
 
+  /** Move more of the advertiser's balance into a running campaign's escrow. */
+  topUpCampaign(advertiserId: string, campaignId: string, usdt: number) {
+    return this.tx(async () => {
+      const a = this.requireRole(advertiserId, "ADVERTISER");
+      const c = this.db.campaigns.find((x) => x.id === campaignId);
+      if (!c || c.advertiserId !== a.id) throw new PlatformError("Campaign not found");
+      if (!["ACTIVE", "PAUSED", "PENDING_REVIEW"].includes(c.status)) throw new PlatformError("Only running campaigns can be topped up");
+      const amt = toMicro(usdt);
+      if (!(amt >= c.cpvMicro * 10)) throw new PlatformError("Top up enough for at least 10 more views");
+      if (this.userBalance(a.id).adBalance < amt) throw new PlatformError("Not enough ad balance. Add funds first.");
+      await this.post("CAMPAIGN_FUNDED", [
+        { account: `user:${a.id}`, bucket: "adBalance", delta: -amt },
+        { account: `campaign:${c.id}`, bucket: "available", delta: amt },
+      ], `Topped up "${c.title}"`, c.id);
+      c.budgetMicro += amt;
+      this.audit(a.id, "CAMPAIGN_TOPUP", c.id, `${fmt(amt, 2)} USDT`);
+    });
+  }
+
+  /** Edit a campaign's creative. With review on, an edited campaign goes back to review. */
+  updateCampaignCreative(advertiserId: string, campaignId: string, patch: { headline: string; body: string; brandColor: string; targetUrl: string }) {
+    return this.tx(() => {
+      const a = this.requireRole(advertiserId, "ADVERTISER");
+      const c = this.db.campaigns.find((x) => x.id === campaignId);
+      if (!c || c.advertiserId !== a.id) throw new PlatformError("Campaign not found");
+      if (!["ACTIVE", "PAUSED", "PENDING_REVIEW"].includes(c.status)) throw new PlatformError("This campaign can't be edited");
+      if (!patch.headline.trim()) throw new PlatformError("Headline is required");
+      let url: URL;
+      try { url = new URL(patch.targetUrl); } catch { throw new PlatformError("Target URL is invalid"); }
+      if (url.protocol !== "https:") throw new PlatformError("Target URL must use https://");
+      if (!/^#[0-9a-fA-F]{6}$/.test(patch.brandColor)) throw new PlatformError("Pick a brand colour");
+      c.headline = patch.headline.trim().slice(0, 80);
+      c.body = patch.body.trim().slice(0, 200);
+      c.brandColor = patch.brandColor;
+      c.targetUrl = url.toString();
+      if (this.db.settings.campaignsRequireReview && c.status !== "PENDING_REVIEW") {
+        c.status = "PENDING_REVIEW";
+        c.rejectionReason = undefined;
+        this.notifyAdmins("Campaign edited", `"${c.title}" changed and needs review.`);
+      }
+      this.audit(a.id, "CAMPAIGN_EDITED", c.id);
+    });
+  }
+
   advertiserReport(advertiserId: string) {
     const cs = this.campaignsFor(advertiserId);
     return {
@@ -1328,7 +1617,14 @@ export class Platform {
         // Cancel pending rewards and return them to the campaigns that paid for them.
         const pend = this.db.rewards.filter((r) => r.userId === f.userId && r.status === "PENDING");
         const byCampaign = new Map<string, number>();
-        pend.forEach((r) => byCampaign.set(r.campaignId, (byCampaign.get(r.campaignId) ?? 0) + r.amountMicro));
+        const bonuses = pend.filter((r) => r.kind === "STREAK_BONUS").reduce((s, r) => s + r.amountMicro, 0);
+        if (bonuses > 0) {
+          await this.post("REWARD_CANCELLED", [
+            { account: `user:${f.userId}`, bucket: "pending", delta: -bonuses },
+            { account: "platform:revenue", bucket: "available", delta: bonuses },
+          ], "Pending streak bonuses voided after fraud review", f.id);
+        }
+        pend.filter((r) => r.kind !== "STREAK_BONUS").forEach((r) => byCampaign.set(r.campaignId, (byCampaign.get(r.campaignId) ?? 0) + r.amountMicro));
         for (const [cid, amt] of byCampaign) {
           const c = this.db.campaigns.find((x) => x.id === cid);
           const target = c && ["ACTIVE", "PAUSED", "PENDING_REVIEW"].includes(c.status) ? `campaign:${cid}` : `user:${c?.advertiserId}`;

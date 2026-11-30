@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { ExternalLink, Eye, EyeOff } from "lucide-react";
+import { ExternalLink, Eye, EyeOff, Flame } from "lucide-react";
 import { Guard, Money, PageHead, Empty } from "@/components/ui";
 import { useAction, usePlatform, useToast } from "@/components/providers";
 import type { ViewSession } from "@/lib/engine";
@@ -9,7 +9,7 @@ export default function WatchPage() {
   return <Guard roles={["USER"]}><Watch /></Guard>;
 }
 
-type Done = { ok: true; reward: number; releaseAt: number; title: string } | { ok: false; reasons: string[]; title: string };
+type Done = { ok: true; reward: number; releaseAt: number; title: string; streak: number; bonus: number } | { ok: false; reasons: string[]; title: string };
 
 function Watch() {
   const { p, user } = usePlatform();
@@ -54,6 +54,8 @@ function Watch() {
       )}
 
       {done && !session && <Outcome done={done} onClose={() => setDone(null)} />}
+
+      {!session && <StreakCard />}
 
       {!session && (
         <section aria-label="Available ads">
@@ -109,7 +111,7 @@ function Player({ session, onFinish, onAbandon }: { session: ViewSession; onFini
 
   const claim = () => run(async () => {
     const r = await p.completeView(user!.id, session.token, { visibleSeconds: ref.current.visible, hiddenSeconds: ref.current.hidden });
-    onFinish(r.ok ? { ok: true, reward: r.rewardMicro, releaseAt: r.releaseAt, title: c.title } : { ok: false, reasons: r.reasons, title: c.title });
+    onFinish(r.ok ? { ok: true, reward: r.rewardMicro, releaseAt: r.releaseAt, title: c.title, streak: r.streakDays, bonus: r.bonusMicro } : { ok: false, reasons: r.reasons, title: c.title });
   });
 
   const left = session.durationSeconds - visible;
@@ -162,12 +164,39 @@ function Outcome({ done, onClose }: { done: Done; onClose: () => void }) {
       <div className="flex-1">
         <div className="font-semibold">{done.title}</div>
         {done.ok ? (
-          <p className="text-ink-soft"><Money m={done.reward} className="font-semibold text-proof" /> added to pending. It becomes withdrawable on {new Date(done.releaseAt).toLocaleString()}.</p>
+          <>
+            <p className="text-ink-soft"><Money m={done.reward} className="font-semibold text-proof" /> added to pending. It becomes withdrawable on {new Date(done.releaseAt).toLocaleString()}.</p>
+            {done.bonus > 0 ? (
+              <p className="mt-1 inline-flex items-center gap-1 font-medium text-pending"><Flame size={15} />{done.streak}-day streak bonus: <Money m={done.bonus} /></p>
+            ) : done.streak > 1 ? <p className="mt-1 inline-flex items-center gap-1 text-sm text-pending"><Flame size={14} />{done.streak}-day streak</p> : null}
+          </>
         ) : (
           <ul className="list-disc pl-5 text-ink-soft">{done.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
         )}
       </div>
       <button className="btn btn-ghost" onClick={onClose}>Dismiss</button>
     </div>
+  );
+}
+
+function StreakCard() {
+  const { p, user } = usePlatform();
+  const st = p.streakFor(user!.id);
+  const goal = st.next?.day ?? Math.max(st.days, 1);
+  const pct = Math.min(100, (st.days / goal) * 100);
+  return (
+    <section className="panel mb-8 flex flex-col gap-4 p-5 sm:flex-row sm:items-center" aria-label="Daily streak">
+      <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full ${st.days ? "bg-pending-tint text-pending" : "bg-paper text-ink-faint"}`}><Flame size={24} /></div>
+      <div className="flex-1">
+        <div className="font-semibold">{st.days ? `${st.days}-day streak` : "Start a streak"}{st.todayDone && <span className="ml-2 text-sm font-normal text-proof">Today done ✓</span>}</div>
+        <div className="text-sm text-ink-soft">
+          {st.next
+            ? <>Watch at least one ad a day. Reach <strong>{st.next.day} days</strong> for a <Money m={st.next.micro} /> bonus.</>
+            : "You've passed every milestone. Keep it going!"}
+          {st.best > 0 && <> Best: {st.best} day{st.best === 1 ? "" : "s"}.</>}
+        </div>
+        {st.next && <div className="mt-2 h-1.5 max-w-sm overflow-hidden rounded-full bg-line"><div className="h-full bg-pending" style={{ width: `${pct}%` }} /></div>}
+      </div>
+    </section>
   );
 }

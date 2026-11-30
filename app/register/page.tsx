@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useAction, usePlatform } from "@/components/providers";
 import { passwordProblems } from "@/lib/engine";
 import { deviceFingerprint } from "@/lib/device";
+import { PasswordField } from "@/components/password";
 
 export default function Register() {
   const { p } = usePlatform();
@@ -13,6 +14,7 @@ export default function Register() {
   const [step, setStep] = useState<"form" | "otp">("form");
   const [demoOtp, setDemoOtp] = useState("");
   const [otp, setOtp] = useState("");
+  const [agree, setAgree] = useState(false);
   const [f, setF] = useState({ name: "", email: "", phone: "", username: "", password: "", referralCode: "", role: "USER" as "USER" | "ADVERTISER" });
 
   useEffect(() => {
@@ -54,7 +56,7 @@ export default function Register() {
             This demo can&apos;t send email, so here is your code: <strong className="num tracking-widest">{demoOtp}</strong>
           </div>
         )}
-        <input className="field num text-center text-2xl tracking-[0.5em]" inputMode="numeric" maxLength={6} required value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} aria-label="Verification code" />
+        <input className="field num text-center text-2xl tracking-[0.5em]" inputMode="numeric" maxLength={6} required value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} aria-label="Verification code" autoComplete="one-time-code" />
         <button className="btn btn-ink w-full" disabled={busy || otp.length !== 6}>Verify email</button>
         <button type="button" className="text-sm text-cobalt hover:underline" onClick={() => run(async () => setDemoOtp((await p.resendOtp(f.email)).demoOtp), "New code sent")}>
           Send a new code
@@ -70,7 +72,7 @@ export default function Register() {
         <legend className="label">I want to</legend>
         <div className="grid grid-cols-2 gap-2">
           {([["USER", "Watch ads and earn"], ["ADVERTISER", "Run ad campaigns"]] as const).map(([v, l]) => (
-            <label key={v} className={`cursor-pointer rounded border px-3 py-2.5 text-sm font-medium ${f.role === v ? "border-ink bg-ink text-white" : "border-line bg-white"}`}>
+            <label key={v} className={`cursor-pointer rounded border px-3 py-2.5 text-sm font-medium ${f.role === v ? "border-ink bg-ink text-paper" : "border-line bg-sheet"}`}>
               <input type="radio" name="role" className="sr-only" checked={f.role === v} onChange={() => setF({ ...f, role: v })} />
               {l}
             </label>
@@ -83,20 +85,18 @@ export default function Register() {
         <div><label className="label" htmlFor="email">Email</label><input id="email" type="email" className="field" required value={f.email} onChange={set("email")} autoComplete="email" /></div>
         <div><label className="label" htmlFor="phone">Phone</label><input id="phone" type="tel" className="field" required value={f.phone} onChange={set("phone")} placeholder="+94 77 123 4567" autoComplete="tel" /></div>
       </div>
-      <div>
-        <label className="label" htmlFor="password">Password</label>
-        <input id="password" type="password" className="field" required value={f.password} onChange={set("password")} autoComplete="new-password" />
-        <p className={`mt-1 text-xs ${pwIssues.length ? "text-pending" : "text-ink-faint"}`}>
-          {pwIssues.length ? `Still needs ${pwIssues.join(", ")}.` : "8+ characters with upper and lower case, a number and a symbol."}
-        </p>
-      </div>
+      <PasswordField id="password" label="Password" value={f.password} onChange={(v) => setF({ ...f, password: v })} autoComplete="new-password" issues={pwIssues} />
+      <label className="flex items-start gap-2 text-sm text-ink-soft">
+        <input type="checkbox" required className="mt-1" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
+        <span>I agree to the <Link href="/terms/" className="text-cobalt hover:underline">terms</Link> and have read the <Link href="/privacy/" className="text-cobalt hover:underline">privacy notice</Link>.</span>
+      </label>
       {f.role === "USER" && (
         <div>
           <label className="label" htmlFor="ref">Invite code (optional)</label>
           <input id="ref" className="field uppercase" value={f.referralCode} onChange={set("referralCode")} placeholder="VPXXXXXX" />
         </div>
       )}
-      <button className="btn btn-ink w-full" disabled={busy || pwIssues.length > 0}>{busy ? "Creating…" : "Create account"}</button>
+      <button className="btn btn-ink w-full" disabled={busy || pwIssues.length > 0 || !agree}>{busy ? "Creating…" : "Create account"}</button>
       <p className="text-sm text-ink-soft">Already registered? <Link href="/login/" className="text-cobalt hover:underline">Log in</Link></p>
     </form>
   );

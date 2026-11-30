@@ -51,8 +51,16 @@ and everyone shares one workspace instead.
    | `SUPABASE_ANON_KEY` | the anon / publishable key |
 
    (Optional: `SUPABASE_WORKSPACE` to keep several separate workspaces in one database; default `main`.)
-5. **Redeploy.** **Actions → Deploy ViewProof to GitHub Pages → Run workflow**. The build log prints
-   `Database: shared Supabase workspace at …`.
+5. **Redeploy.** **Actions → Deploy ViewProof to GitHub Pages → Run workflow**. The **Check database
+   connection** step tests the database and writes the result at the top of the run summary:
+
+   | Result            | Meaning / fix                                                              |
+   |-------------------|----------------------------------------------------------------------------|
+   | `CONNECTED`       | All good.                                                                  |
+   | `TABLE MISSING`   | Run `supabase/schema.sql` in the SQL Editor of *that* project.             |
+   | `KEY REJECTED`    | `SUPABASE_ANON_KEY` is wrong: use the anon / publishable key.              |
+   | `UNREACHABLE`     | `SUPABASE_URL` is wrong, or the project is paused (restore it in Supabase). |
+   | `NOT CONFIGURED`  | The two repository variables aren't set.                                   |
 6. **Check it.** Open the site, log in as the admin, go to **Operations → Settings**. The **Database** panel
    should say **Connected**. The first visitor creates and seeds the shared workspace automatically.
 
@@ -90,6 +98,25 @@ their own browser storage. Before handling real USDT you need a server-side back
 Express/MongoDB API, Supabase, etc.) holding the ledger, with the engine's rules moved there. The UI only
 talks to the engine through `usePlatform()`, so swapping in an HTTP client is a contained change.
 
+## Features
+
+**Viewers:** verified ad player (timer counts only visible seconds), daily streaks with milestone bonuses
+paid from platform revenue, earnings chart, wallet with searchable/exportable rewards and personal ledger,
+withdrawals with KYC, 2-level referrals with invite QR code and share buttons, weekly leaderboard, plans.
+
+**Advertisers:** USDT deposits with QR, campaign creation with live preview, per-campaign analytics
+(views per day, verification rate, views left), budget top-ups, creative edits (re-reviewed), CSV export.
+
+**Admins:** KPI dashboard with activity and revenue charts, solvency and one-click ledger verification,
+deposit / withdrawal / identity / campaign / fraud queues with **bulk approve**, user search with bulk
+suspend, ledger explorer, CSV export everywhere, broadcast notifications, a site-wide announcement banner,
+editable revenue split, rules and streak bonuses, demo clock.
+
+**Everyone:** forgot / reset password, show-password toggle and strength meter, profile picture,
+"sign out other devices", light / dark / system theme, notifications page with filters, download my data,
+installable PWA with offline app shell, mobile layout, skip link and screen-reader chart tables,
+per-page titles, Open Graph image, sitemap and robots.txt.
+
 ## Project layout
 
 ```
@@ -102,11 +129,11 @@ app/                 Pages (App Router, all statically exported)
   referrals/ plans/ account/   Invite tree, plan calculator, KYC & profile
   advertiser/        Campaigns, live preview, USDT deposit with QR
   admin/             Solvency, queues, fraud, users, ledger explorer, settings
-components/          Shell, providers (engine context, toasts), UI kit, receipt
+components/          Shell, providers (engine context, toasts), UI kit, data table & charts, theme
 lib/engine/          Platform engine: types, seed data, ledger, rules
 lib/engine/remote.ts Optional shared database (Supabase REST, optimistic concurrency)
 supabase/schema.sql  Table + functions to run once in the Supabase SQL editor
-tests/               Engine tests and shared-database tests
+tests/               Engine, feature and shared-database tests (19)
 ```
 
 ## What changed from AdsWatch

@@ -12,6 +12,13 @@ export const DEFAULT_SETTINGS: Settings = {
   maxDurationSeconds: 120,
   campaignsRequireReview: true,
   solvencyBreaker: true,
+  streakBonuses: [
+    { day: 3, usdt: 0.05 },
+    { day: 7, usdt: 0.15 },
+    { day: 14, usdt: 0.35 },
+    { day: 30, usdt: 1 },
+  ],
+  announcement: "",
   depositAddresses: {
     // Placeholders — replace with addresses you control before any real use.
     "TRC-20": "TDemoViewProofTreasuryAddr000000",

@@ -35,6 +35,14 @@ export interface User {
   deviceFingerprint?: string;
   createdAt: number;
   lastLoginAt?: number;
+  /** Bumped to sign out every device (password change/reset, "log out everywhere"). */
+  sessionEpoch?: number;
+  /** Small square image as a data: URL (resized in the browser, ≤ 40 KB). */
+  avatar?: string;
+  /** Password-reset code (shown on screen in the demo, emailed in production). */
+  reset?: { code: string; expiresAt: number; attempts: number };
+  /** Consecutive days with at least one verified view. `lastDay` is a start-of-day timestamp. */
+  streak?: { days: number; lastDay: number; best: number };
 }
 
 export interface Tier {
@@ -89,7 +97,7 @@ export interface ViewSession {
   invalidReasons?: string[];
 }
 
-export type RewardKind = "VIEW" | "REFERRAL_L1" | "REFERRAL_L2";
+export type RewardKind = "VIEW" | "REFERRAL_L1" | "REFERRAL_L2" | "STREAK_BONUS";
 export type RewardStatus = "PENDING" | "RELEASED" | "CANCELLED";
 
 export interface Reward {
@@ -133,6 +141,7 @@ export type LedgerType =
   | "WITHDRAWAL_COMPLETED"
   | "WITHDRAWAL_REJECTED"
   | "TIER_PURCHASE"
+  | "STREAK_BONUS"
   | "ADMIN_ADJUSTMENT";
 
 export interface LedgerEntry {
@@ -236,6 +245,10 @@ export interface Settings {
   campaignsRequireReview: boolean;
   solvencyBreaker: boolean;
   depositAddresses: Record<Network, string>;
+  /** Bonus paid from platform revenue when a viewer's daily streak reaches `day`. */
+  streakBonuses?: { day: number; usdt: number }[];
+  /** Site-wide announcement shown to everyone (empty = none). */
+  announcement?: string;
 }
 
 export interface DB {

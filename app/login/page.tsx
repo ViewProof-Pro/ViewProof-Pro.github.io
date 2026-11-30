@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { PasswordField } from "@/components/password";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useAction, usePlatform, useToast } from "@/components/providers";
@@ -36,10 +37,8 @@ export default function Login() {
           <label className="label" htmlFor="id">Email or username</label>
           <input id="id" className="field" autoComplete="username" required value={id} onChange={(e) => setId(e.target.value)} />
         </div>
-        <div>
-          <label className="label" htmlFor="pw">Password</label>
-          <input id="pw" type="password" className="field" autoComplete="current-password" required value={pw} onChange={(e) => setPw(e.target.value)} />
-        </div>
+        <PasswordField id="pw" label="Password" value={pw} onChange={setPw} autoComplete="current-password" />
+        <div className="-mt-2 text-right text-sm"><Link href={`/forgot-password/${id.includes("@") ? `?email=${encodeURIComponent(id)}` : ""}`} className="text-cobalt hover:underline">Forgot password?</Link></div>
         <button className="btn btn-ink w-full" disabled={busy}>{busy ? "Checking…" : "Log in"}</button>
         <p className="text-sm text-ink-soft">New here? <Link href="/register/" className="text-cobalt hover:underline">Create an account</Link></p>
       </form>

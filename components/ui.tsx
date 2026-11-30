@@ -77,7 +77,30 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: 
 }
 
 export function Loading() {
-  return <div className="py-24 text-center text-ink-soft">Opening your workspace…</div>;
+  return (
+    <div className="py-10" role="status" aria-live="polite">
+      <span className="sr-only">Opening your workspace…</span>
+      <div className="skeleton h-9 w-56" />
+      <div className="skeleton mt-3 h-4 w-96 max-w-full" />
+      <div className="mt-8 grid gap-4 md:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-24" />)}</div>
+      <div className="skeleton mt-8 h-64" />
+    </div>
+  );
+}
+
+/** Profile picture, or initials on a colour derived from the username. */
+export function Avatar({ user, size = 32 }: { user: { username: string; name?: string; avatar?: string }; size?: number }) {
+  if (user.avatar) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={user.avatar} alt="" width={size} height={size} className="shrink-0 rounded-full object-cover" style={{ width: size, height: size }} />;
+  }
+  let h = 0;
+  for (const ch of user.username) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  const initials = (user.name || user.username).split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+  return (
+    <span aria-hidden className="inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white"
+      style={{ width: size, height: size, fontSize: size * 0.4, background: `hsl(${h} 45% 42%)` }}>{initials}</span>
+  );
 }
 
 /** Client-side route guard (the site is static, so guards run in the browser). */
@@ -126,4 +149,16 @@ export const Td = ({ children, className = "" }: { children: ReactNode; classNam
 
 export function when(ts: number) {
   return new Date(ts).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+export function ago(ts: number, now = Date.now()) {
+  const s = Math.round((now - ts) / 1000);
+  if (s < 60) return "just now";
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} h ago`;
+  const d = Math.round(h / 24);
+  if (d < 7) return `${d} day${d > 1 ? "s" : ""} ago`;
+  return new Date(ts).toLocaleDateString();
 }
