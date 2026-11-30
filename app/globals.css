@@ -23,7 +23,27 @@
   --radius-panel: 6px;
 }
 
+/* Dark theme: same token names, so every utility class follows automatically. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-paper: #0e1420;
+  --color-sheet: #161f30;
+  --color-ink: #e8edf6;
+  --color-ink-soft: #aab5c8;
+  --color-ink-faint: #7f8ba0;
+  --color-line: #2b3650;
+  --color-proof: #43c48b;
+  --color-proof-tint: #12352a;
+  --color-pending: #e8ab48;
+  --color-pending-tint: #3b2c12;
+  --color-alert: #f2786d;
+  --color-alert-tint: #401a17;
+  --color-cobalt: #86a3ff;
+  --color-cobalt-tint: #1d2b58;
+}
+
 html { background: var(--color-paper); color: var(--color-ink); }
+body { background: var(--color-paper); }
 body { font-family: var(--font-sans); font-size: 16px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
 .num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
 h1, h2, h3, .display { font-family: var(--font-display); letter-spacing: -0.015em; line-height: 1.1; }
@@ -32,7 +52,7 @@ h1, h2, h3, .display { font-family: var(--font-display); letter-spacing: -0.015e
 
 .panel { background: var(--color-sheet); border: 1px solid var(--color-line); border-radius: var(--radius-panel); }
 .field {
-  width: 100%; background: #fff; border: 1px solid var(--color-line); border-radius: 4px;
+  width: 100%; background: var(--color-sheet); border: 1px solid var(--color-line); border-radius: 4px;
   padding: 0.55rem 0.7rem; font-size: 0.95rem; color: var(--color-ink);
 }
 .field:focus { outline: none; border-color: var(--color-cobalt); box-shadow: 0 0 0 3px var(--color-cobalt-tint); }
@@ -43,13 +63,13 @@ h1, h2, h3, .display { font-family: var(--font-display); letter-spacing: -0.015e
   transition: background-color .15s, color .15s, border-color .15s;
 }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
-.btn-ink { background: var(--color-ink); color: #fff; }
-.btn-ink:hover:not(:disabled) { background: #223352; }
-.btn-proof { background: var(--color-proof); color: #fff; }
-.btn-proof:hover:not(:disabled) { background: #186445; }
-.btn-ghost { border: 1px solid var(--color-line); background: #fff; color: var(--color-ink); }
+.btn-ink { background: var(--color-ink); color: var(--color-paper); }
+.btn-ink:hover:not(:disabled) { background: color-mix(in oklab, var(--color-ink) 86%, var(--color-cobalt)); }
+.btn-proof { background: var(--color-proof); color: var(--color-paper); }
+.btn-proof:hover:not(:disabled) { background: color-mix(in oklab, var(--color-proof) 85%, black); }
+.btn-ghost { border: 1px solid var(--color-line); background: var(--color-sheet); color: var(--color-ink); }
 .btn-ghost:hover:not(:disabled) { border-color: var(--color-ink-faint); }
-.btn-danger { border: 1px solid #e8b4ae; background: #fff; color: var(--color-alert); }
+.btn-danger { border: 1px solid color-mix(in oklab, var(--color-alert) 40%, transparent); background: var(--color-sheet); color: var(--color-alert); }
 .btn-danger:hover:not(:disabled) { background: var(--color-alert-tint); }
 
 /* The stamp: the one bold element, used on receipts. */
@@ -63,3 +83,13 @@ h1, h2, h3, .display { font-family: var(--font-display); letter-spacing: -0.015e
   @keyframes stamp { from { transform: rotate(-14deg) scale(1.6); opacity: 0; } to { transform: rotate(-4deg) scale(1); opacity: 1; } }
 }
 .perf { background-image: radial-gradient(circle at 6px 0, transparent 5px, var(--color-sheet) 5.5px); background-size: 12px 8px; background-repeat: repeat-x; height: 8px; }
+
+/* Skip link: visible only when focused. */
+.skip { position: absolute; left: -999px; top: 0; z-index: 100; }
+.skip:focus { left: 1rem; top: .5rem; background: var(--color-sheet); color: var(--color-ink); padding: .5rem .8rem; border-radius: 4px; border: 1px solid var(--color-line); }
+
+/* Loading skeleton */
+.skeleton { background: linear-gradient(90deg, var(--color-line) 0%, color-mix(in oklab, var(--color-line) 50%, var(--color-sheet)) 50%, var(--color-line) 100%); background-size: 200% 100%; border-radius: 4px; }
+@media (prefers-reduced-motion: no-preference) { .skeleton { animation: shimmer 1.4s linear infinite; } @keyframes shimmer { to { background-position: -200% 0; } } }
+
+@media print { header, footer, .no-print { display: none !important; } }

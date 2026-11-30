@@ -23,6 +23,11 @@ export function Providers({ children }: { children: ReactNode }) {
       if (e.key?.startsWith("viewproof:")) p.reloadFromStorage();
     };
     window.addEventListener("storage", onStorage);
+    // Offline app shell (production builds only, so dev reloads stay fresh).
+    if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
+      const base = process.env.NEXT_PUBLIC_BASE_PATH || "";
+      navigator.serviceWorker.register(`${base}/sw.js`, { scope: `${base}/` }).catch(() => undefined);
+    }
     // Pull other visitors' changes (shared database only), then run background jobs.
     const tick = () => {
       if (document.hidden) return;

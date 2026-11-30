@@ -33,6 +33,39 @@ jobs:
           npm run lint
           npm test
 
+      - name: Check database connection
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+        run: |
+          # Reports the shared-database status in the log and the run summary.
+          # Never fails the deploy: without a database the site runs in browser-only mode.
+          report() { echo "$1"; echo "### Database: $1" >> "$GITHUB_STEP_SUMMARY"; }
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            report "NOT CONFIGURED (set SUPABASE_URL and SUPABASE_ANON_KEY repository variables). Site will use browser storage."
+            exit 0
+          fi
+          URL="${SUPABASE_URL%/}"
+          HOST=$(echo "$URL" | sed -E 's#^https?://([^/]+).*#\1#')
+          rm -f /tmp/db.json
+          CODE=$(curl -s -o /tmp/db.json -w '%{http_code}' --max-time 20 \
+            -H "apikey: $SUPABASE_ANON_KEY" -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
+            "$URL/rest/v1/viewproof_state?select=id,rev,updated_at") || true
+          CODE=${CODE:-000}
+          case "$CODE" in
+            200)
+              ROWS=$(node -e 'const r=JSON.parse(require("fs").readFileSync("/tmp/db.json","utf8"));console.log(r.length?r.map(x=>`${x.id} rev ${x.rev} (updated ${x.updated_at})`).join(", "):"empty — first visitor will create it")')
+              FN=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 -X POST \
+                -H "apikey: $SUPABASE_ANON_KEY" -H "Authorization: Bearer $SUPABASE_ANON_KEY" -H "Content-Type: application/json" \
+                -d '{"p_id":"__deploy_check__","p_expected":999,"p_data":{"version":2}}' "$URL/rest/v1/rpc/vp_save") || true
+              if [ "$FN" = "200" ]; then report "CONNECTED to $HOST — workspace: $ROWS"
+              else report "PARTLY SET UP on $HOST — table found but vp_save returned HTTP $FN. Re-run supabase/schema.sql."; fi ;;
+            401|403) report "KEY REJECTED by $HOST (HTTP $CODE). Check SUPABASE_ANON_KEY is the anon/publishable key." ;;
+            404) report "TABLE MISSING on $HOST. Run supabase/schema.sql in the Supabase SQL Editor." ;;
+            000) report "UNREACHABLE: couldn't connect to $HOST. Check SUPABASE_URL (and that the project isn't paused)." ;;
+            *) report "ERROR from $HOST (HTTP $CODE): $(head -c 300 /tmp/db.json 2>/dev/null)" ;;
+          esac
+
       - name: Work out base path
         id: base
         run: |

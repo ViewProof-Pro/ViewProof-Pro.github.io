@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Guard, Money, PageHead, Section, Status, Table, Td, Empty, when, Tabs } from "@/components/ui";
+import { BarChart, DataTable } from "@/components/data";
 import { useAction, usePlatform } from "@/components/providers";
 import { NETWORKS, explorerTxUrl, fmt, type Network } from "@/lib/engine";
 
@@ -9,7 +10,7 @@ export default function WalletPage() {
   return <Guard roles={["USER"]}><Wallet /></Guard>;
 }
 
-const KIND: Record<string, string> = { VIEW: "Ad view", REFERRAL_L1: "Invite, level 1", REFERRAL_L2: "Invite, level 2" };
+const KIND: Record<string, string> = { VIEW: "Ad view", REFERRAL_L1: "Invite, level 1", REFERRAL_L2: "Invite, level 2", STREAK_BONUS: "Streak bonus" };
 
 function Wallet() {
   const { p, user } = usePlatform();
@@ -20,6 +21,7 @@ function Wallet() {
   const withdrawn = withdrawals.filter((w) => w.status === "COMPLETED").reduce((s, w) => s + w.netMicro, 0);
   const rewards = p.rewardsFor(user!.id);
   const ledger = p.ledgerFor(user!.id);
+  const series = p.earningsSeries(user!.id, 14);
   const [tab, setTab] = useState<"rewards" | "withdrawals" | "ledger">("rewards");
   const [f, setF] = useState({ amount: "", network: "TRC-20" as Network, address: "" });
   const amt = Number(f.amount) || 0;
@@ -48,6 +50,11 @@ function Wallet() {
           </div>
         ))}
       </dl>
+
+      <Section title="Earnings" className="mt-8">
+        <BarChart title="Rewards earned per day, last 14 days" days={series.map((d) => d.day)} format={(n) => `${fmt(n)} USDT`}
+          series={[{ label: "Earned", color: "var(--color-proof)", values: series.map((d) => d.micro) }]} />
+      </Section>
 
       <div className="mt-8 grid gap-8 lg:grid-cols-[360px_1fr]">
         <Section title="Withdraw">
@@ -87,13 +94,18 @@ function Wallet() {
 
         <div>
           <Tabs value={tab} onChange={setTab} tabs={[{ id: "rewards", label: "Rewards" }, { id: "withdrawals", label: "Withdrawals" }, { id: "ledger", label: "Ledger entries" }]} />
-          {tab === "rewards" && (rewards.length === 0 ? <Empty>Rewards from verified views show up here.</Empty> : (
-            <div className="panel px-5 md:px-6"><Table head={["Source", "Amount", "Status", "Clears"]}>
-              {rewards.slice(0, 100).map((r) => (
-                <tr key={r.id}><Td>{KIND[r.kind]}</Td><Td><Money m={r.amountMicro} /></Td><Td><Status s={r.status} /></Td><Td className="text-ink-soft">{when(r.releaseAt)}</Td></tr>
-              ))}
-            </Table></div>
-          ))}
+          {tab === "rewards" && (
+            <DataTable rows={rewards} rowKey={(r) => r.id} csv="viewproof-rewards" empty="Rewards from verified views show up here."
+              initialSort={{ key: "earned", dir: "desc" }}
+              filters={[{ label: "All rewards", test: () => true }, { label: "Pending", test: (r) => r.status === "PENDING" }, { label: "Released", test: (r) => r.status === "RELEASED" }, { label: "Cancelled", test: (r) => r.status === "CANCELLED" }]}
+              columns={[
+                { key: "earned", label: "Earned", value: (r) => r.createdAt, render: (r) => <span className="text-ink-soft">{when(r.createdAt)}</span> },
+                { key: "kind", label: "Source", value: (r) => KIND[r.kind] },
+                { key: "amount", label: "Amount (USDT)", value: (r) => r.amountMicro / 1e6, render: (r) => <Money m={r.amountMicro} /> },
+                { key: "status", label: "Status", value: (r) => r.status, render: (r) => <Status s={r.status} /> },
+                { key: "clears", label: "Clears", value: (r) => new Date(r.releaseAt).toISOString(), render: (r) => <span className="text-ink-soft">{when(r.releaseAt)}</span> },
+              ]} />
+          )}
           {tab === "withdrawals" && (withdrawals.length === 0 ? <Empty>No withdrawals yet.</Empty> : (
             <div className="panel px-5 md:px-6"><Table head={["Requested", "You receive", "Network", "Status", "Detail"]}>
               {withdrawals.map((w) => (
